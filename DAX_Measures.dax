@@ -1,0 +1,154 @@
+// Flowdesk SaaS — DAX measure library (Power BI semantic model)
+// Tables: MRR (fact), Accounts, Marketing Spend, Channel, Date
+
+// Calculated column — This account's MRR in the previous month (blank if none).
+MRR[Prev Month MRR] =
+    LOOKUPVALUE ( MRR[MRR Amount], MRR[Account ID], MRR[Account ID], MRR[Month], EDATE ( MRR[Month], -1 ) )
+
+// Calculated column — Month in which the account churns, set on its last paying row; blank otherwise or for the latest data month.
+MRR[Churn Month] =
+    VAR _next = LOOKUPVALUE ( MRR[MRR Amount], MRR[Account ID], MRR[Account ID], MRR[Month], EDATE ( MRR[Month], 1 ) )
+    VAR _lastDataMonth = MAX ( MRR[Month] )
+    RETURN
+        IF ( ISBLANK ( _next ) && MRR[Month] < _lastDataMonth, EDATE ( MRR[Month], 1 ) )
+
+// ==================== 1. Revenue ====================
+
+// Monthly recurring revenue at the last month in the current filter context.
+[MRR] =
+    VAR _m = MAX ( 'Date'[Month Start] )
+    RETURN
+        CALCULATE ( SUM ( MRR[MRR Amount] ), 'Date'[Month Start] = _m )
+    // format: \$#,0
+
+// Annualised run-rate: MRR x 12.
+[ARR] =
+    [MRR] * 12
+    // format: \$#,0
+
+[Active Customers] =
+    VAR _m = MAX ( 'Date'[Month Start] )
+    RETURN
+        CALCULATE ( DISTINCTCOUNT ( MRR[Account ID] ), 'Date'[Month Start] = _m )
+    // format: #,0
+
+// Average MRR per active account.
+[ARPA] =
+    DIVIDE ( [MRR], [Active Customers] )
+    // format: \$#,0
+
+[MRR Growth % (MoM)] =
+    VAR _m = MAX ( 'Date'[Month Start] )
+    VAR _prev = CALCULATE ( SUM ( MRR[MRR Amount] ), REMOVEFILTERS ( 'Date' ), 'Date'[Month Start] = EDATE ( _m, -1 ) )
+    RETURN
+        DIVIDE ( [MRR] - _prev, _prev )
+    // format: 0.0%
+
+// ==================== 2. MRR Movements ====================
+
+// MRR from accounts with no MRR in the prior month (new logos and reactivations).
+[New MRR] =
+    SUMX ( FILTER ( MRR, ISBLANK ( MRR[Prev Month MRR] ) ), MRR[MRR Amount] )
+    // format: \$#,0
+
+[Expansion MRR] =
+    SUMX ( FILTER ( MRR, NOT ISBLANK ( MRR[Prev Month MRR] ) && MRR[MRR Amount] > MRR[Prev Month MRR] ), MRR[MRR Amount] - MRR[Prev Month MRR] )
+    // format: \$#,0
+
+// Negative value.
+[Contraction MRR] =
+    SUMX ( FILTER ( MRR, NOT ISBLANK ( MRR[Prev Month MRR] ) && MRR[MRR Amount] < MRR[Prev Month MRR] ), MRR[MRR Amount] - MRR[Prev Month MRR] )
+    // format: \$#,0
+
+// Negative value. Last month's MRR of accounts that have no MRR this month (uses the inactive Churn Month relationship).
+[Churned MRR] =
+    - CALCULATE ( SUM ( MRR[MRR Amount] ), USERELATIONSHIP ( MRR[Churn Month], 'Date'[Date] ), NOT ISBLANK ( MRR[Churn Month] ) )
+    // format: \$#,0
+
+[Net New MRR] =
+    [New MRR] + [Expansion MRR] + [Contraction MRR] + [Churned MRR]
+    // format: \$#,0
+
+// ==================== 3. Retention ====================
+
+[Churned Customers] =
+    CALCULATE ( COUNTROWS ( MRR ), USERELATIONSHIP ( MRR[Churn Month], 'Date'[Date] ), NOT ISBLANK ( MRR[Churn Month] ) )
+    // format: #,0
+
+[Customers at Start (Month)] =
+    VAR _m = MAX ( 'Date'[Month Start] )
+    RETURN
+        CALCULATE ( DISTINCTCOUNT ( MRR[Account ID] ), REMOVEFILTERS ( 'Date' ), 'Date'[Month Start] = EDATE ( _m, -1 ) )
+    // format: #,0
+
+// Average monthly logo churn across the months in context.
+[Logo Churn Rate] =
+    AVERAGEX (
+        VALUES ( 'Date'[Month Start] ),
+        DIVIDE ( [Churned Customers], [Customers at Start (Month)] )
+    )
+    // format: 0.0%
+
+// Net revenue retention: MRR today from accounts active 12 months ago / their MRR 12 months ago.
+[NRR (12M)] =
+    VAR _m = MAX ( 'Date'[Month Start] )
+    VAR _b = EDATE ( _m, -12 )
+    VAR _t =
+        ADDCOLUMNS (
+            VALUES ( Accounts[Account ID] ),
+            "@base", CALCULATE ( SUM ( MRR[MRR Amount] ), REMOVEFILTERS ( 'Date' ), 'Date'[Month Start] = _b ),
+            "@now", CALCULATE ( SUM ( MRR[MRR Amount] ), REMOVEFILTERS ( 'Date' ), 'Date'[Month Start] = _m )
+        )
+    VAR _cohort = FILTER ( _t, NOT ISBLANK ( [@base] ) )
+    RETURN
+        DIVIDE ( SUMX ( _cohort, [@now] ), SUMX ( _cohort, [@base] ) )
+    // format: 0.0%
+
+// Gross revenue retention: like NRR but capped at each account's starting MRR (no expansion credit).
+[GRR (12M)] =
+    VAR _m = MAX ( 'Date'[Month Start] )
+    VAR _b = EDATE ( _m, -12 )
+    VAR _t =
+        ADDCOLUMNS (
+            VALUES ( Accounts[Account ID] ),
+            "@base", CALCULATE ( SUM ( MRR[MRR Amount] ), REMOVEFILTERS ( 'Date' ), 'Date'[Month Start] = _b ),
+            "@now", CALCULATE ( SUM ( MRR[MRR Amount] ), REMOVEFILTERS ( 'Date' ), 'Date'[Month Start] = _m )
+        )
+    VAR _cohort = FILTER ( _t, NOT ISBLANK ( [@base] ) )
+    RETURN
+        DIVIDE ( SUMX ( _cohort, MIN ( COALESCE ( [@now], 0 ), [@base] ) ), SUMX ( _cohort, [@base] ) )
+    // format: 0.0%
+
+// ==================== 4. Unit Economics ====================
+
+// Assumption used for LTV and payback. Edit to the company's actual gross margin.
+[Gross Margin % (assumed)] =
+    0.8
+    // format: 0%
+
+// Accounts whose first paid month falls in the period (uses the inactive Signup Month relationship).
+[New Customers] =
+    CALCULATE ( COUNTROWS ( Accounts ), USERELATIONSHIP ( Accounts[Signup Month], 'Date'[Date] ) )
+    // format: #,0
+
+// Blended customer acquisition cost.
+[CAC] =
+    DIVIDE ( [Marketing Spend], [New Customers] )
+    // format: \$#,0
+
+// Gross-margin lifetime value = ARPA x GM / monthly logo churn.
+[LTV] =
+    DIVIDE ( [ARPA] * [Gross Margin % (assumed)], [Logo Churn Rate] )
+    // format: \$#,0
+
+[LTV:CAC] =
+    DIVIDE ( [LTV], [CAC] )
+    // format: 0.0"x"
+
+[CAC Payback (Months)] =
+    DIVIDE ( [CAC], [ARPA] * [Gross Margin % (assumed)] )
+    // format: 0.0" mo"
+
+[Marketing Spend] =
+    SUM ( 'Marketing Spend'[Spend] )
+    // format: \$#,0
