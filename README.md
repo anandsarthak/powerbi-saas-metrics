@@ -1,41 +1,65 @@
-# SaaS Metrics Dashboard: MRR, NRR, CAC & LTV in Power BI (DAX)
+# SaaS Metrics Dashboard in Power BI (ARR, NRR, LTV:CAC, DAX)
 
 > **Sample project with synthetic data.** Flowdesk is a fictional B2B SaaS company; all accounts and numbers are generated.
 
-![SaaS Metrics Dashboard: MRR, NRR, CAC & LTV in Power BI (DAX)](screenshots/P3_1_executive_overview.png)
+![Walkthrough of the five report pages and the month filter](screenshots/walkthrough.gif)
 
-## What it shows
+## What it answers
 
-- ARR $15.2M, 1,756 paying accounts, ARPA $721
-- NRR 101% but GRR only 86%: expansion just covers churn
-- Blended LTV:CAC 4.3x with 8.7-month payback; Paid Social only 2.3x
+ARR grew 77% to $15.2M in 2025. The report shows whether that growth will last, and which channels deserve more budget.
 
-Pages: Executive Overview, Unit Economics (2025), Retention & Churn. `SaaS Metrics.pbix` is the same report as a single file. Full write-up: [Case_Study.pdf](Case_Study.pdf).
+- **Growth depends on new customers:** net retention is 101.2%, but gross retention is only 85.6%.
+- **One channel does not pay off:** Paid Social returns 2.3x its cost and loses 5.6% of its customers a month.
+- **Two channels are underfunded:** Content / SEO (9.9x) and Partners (8.9x) receive 14% of the spend.
 
-## Screenshots
+Full write-up: [Case_Study.pdf](Case_Study.pdf).
 
-![P3_1_executive_overview](screenshots/P3_1_executive_overview.png)
-![P3_2_unit_economics](screenshots/P3_2_unit_economics.png)
-![P3_3_retention_churn](screenshots/P3_3_retention_churn.png)
+## The five pages
 
-## Project notes
+### 1. Overview
+The five headline numbers against targets, the ARR bridge, and a status and suggested action for each channel.
 
-```text
-SaaS Revenue & Unit Economics Model (Power BI) — sample portfolio project
-==========================================================================
-Files
-  pbip/SaaS Metrics.pbip        Power BI Project. Open with Power BI Desktop (Windows).
-  pbip/SaaS Metrics.SemanticModel   Model: 5 tables, 7 relationships, 22 DAX measures, 2 calculated columns.
-  pbip/SaaS Metrics.Report      3 pages: Executive Overview, Unit Economics (2025), Retention & Churn.
-  data/                         accounts.csv, mrr_monthly.csv, marketing_spend.csv (synthetic).
-  DAX_Measures.dax              Every measure and calculated column, readable.
-  Case_Study.pdf                Portfolio write-up of the project.
-  cover.png                     1600x1200 portfolio thumbnail.
+![Overview page](screenshots/P3_1_overview.png)
 
-Open it
-  1. Copy the data folder to C:\SaaS-Metrics\data\  (or anywhere).
-  2. Open "SaaS Metrics.pbip" in Power BI Desktop.
-  3. Transform data > Edit parameters > DataFolder = your folder path, ending with "\".
-  4. Refresh. Then File > Save as .pbix if you want a single file.
-Data is synthetic. Company and accounts are fictional.
-```
+### 2. Growth
+Revenue gained and lost each month, and growth by segment, region, industry and channel.
+
+![Growth page](screenshots/P3_2_growth.png)
+
+### 3. Retention
+Who stays, by the quarter they joined, and where revenue is lost.
+
+![Retention page](screenshots/P3_3_retention.png)
+
+### 4. Acquisition
+LTV:CAC, payback and share of spend by channel.
+
+![Acquisition page](screenshots/P3_4_acquisition.png)
+
+### 5. Accounts
+Customers that cut their spend in the last three months, ready to export.
+
+![Accounts page](screenshots/P3_5_accounts.png)
+
+## Design choices
+
+- **Headlines are DAX measures**, so they stay correct when you pick another month, segment or region.
+- **Targets are editable assumptions:** net retention 100%, gross retention 90%, LTV:CAC 3x, payback 12 months. Each is one measure. LTV assumes an 80% gross margin.
+- **One status rule everywhere:** Act = 10% or more worse than target, Watch = up to 10% worse, On track = at target or better. Status always has a symbol and a word, not only a colour.
+- **No misleading CAC:** marketing spend is recorded by channel only, so LTV:CAC and payback are hidden when you filter by segment or region.
+
+## Open it
+
+1. Copy the `data` folder to `C:\SaaS-Metrics\data\`, or anywhere you like.
+2. Open `pbip/SaaS Metrics.pbip` in Power BI Desktop (Windows).
+3. If you used another folder: Transform data > Edit parameters > `DataFolder` = your folder path, ending with `\`.
+4. Select Refresh.
+
+## Files
+
+| Path | What it is |
+|---|---|
+| `pbip/` | Power BI project: semantic model (star schema, 132 measures) and the five-page report |
+| `data/` | `accounts.csv`, `mrr_monthly.csv`, `marketing_spend.csv` (synthetic) |
+| `DAX_Measures.dax` | Every measure and calculated column, readable |
+| `Case_Study.pdf` | Project write-up |

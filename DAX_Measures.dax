@@ -1,18 +1,7 @@
-// Flowdesk SaaS — DAX measure library (Power BI semantic model)
-// Tables: MRR (fact), Accounts, Marketing Spend, Channel, Date
+// Flowdesk SaaS model: DAX measure library
+// 132 measures. The first groups are the SaaS logic; the rest drive headlines, status, colours and small charts.
 
-// Calculated column — This account's MRR in the previous month (blank if none).
-MRR[Prev Month MRR] =
-    LOOKUPVALUE ( MRR[MRR Amount], MRR[Account ID], MRR[Account ID], MRR[Month], EDATE ( MRR[Month], -1 ) )
-
-// Calculated column — Month in which the account churns, set on its last paying row; blank otherwise or for the latest data month.
-MRR[Churn Month] =
-    VAR _next = LOOKUPVALUE ( MRR[MRR Amount], MRR[Account ID], MRR[Account ID], MRR[Month], EDATE ( MRR[Month], 1 ) )
-    VAR _lastDataMonth = MAX ( MRR[Month] )
-    RETURN
-        IF ( ISBLANK ( _next ) && MRR[Month] < _lastDataMonth, EDATE ( MRR[Month], 1 ) )
-
-// ==================== 1. Revenue ====================
+// ==================== MRR: 1. Revenue ====================
 
 // Monthly recurring revenue at the last month in the current filter context.
 [MRR] =
@@ -44,7 +33,7 @@ MRR[Churn Month] =
         DIVIDE ( [MRR] - _prev, _prev )
     // format: 0.0%
 
-// ==================== 2. MRR Movements ====================
+// ==================== MRR: 2. MRR Movements ====================
 
 // MRR from accounts with no MRR in the prior month (new logos and reactivations).
 [New MRR] =
@@ -69,7 +58,7 @@ MRR[Churn Month] =
     [New MRR] + [Expansion MRR] + [Contraction MRR] + [Churned MRR]
     // format: \$#,0
 
-// ==================== 3. Retention ====================
+// ==================== MRR: 3. Retention ====================
 
 [Churned Customers] =
     CALCULATE ( COUNTROWS ( MRR ), USERELATIONSHIP ( MRR[Churn Month], 'Date'[Date] ), NOT ISBLANK ( MRR[Churn Month] ) )
@@ -81,45 +70,22 @@ MRR[Churn Month] =
         CALCULATE ( DISTINCTCOUNT ( MRR[Account ID] ), REMOVEFILTERS ( 'Date' ), 'Date'[Month Start] = EDATE ( _m, -1 ) )
     // format: #,0
 
-// Average monthly logo churn across the months in context.
+// Average monthly logo churn across the months in context. A month with no churn counts as 0%.
 [Logo Churn Rate] =
-    AVERAGEX (
-        VALUES ( 'Date'[Month Start] ),
-        DIVIDE ( [Churned Customers], [Customers at Start (Month)] )
-    )
+    AVERAGEX(VALUES('Date'[Month Start]),VAR s=[Customers at Start (Month)] RETURN IF(NOT ISBLANK(s),DIVIDE(COALESCE([Churned Customers],0),s)))
     // format: 0.0%
 
 // Net revenue retention: MRR today from accounts active 12 months ago / their MRR 12 months ago.
 [NRR (12M)] =
-    VAR _m = MAX ( 'Date'[Month Start] )
-    VAR _b = EDATE ( _m, -12 )
-    VAR _t =
-        ADDCOLUMNS (
-            VALUES ( Accounts[Account ID] ),
-            "@base", CALCULATE ( SUM ( MRR[MRR Amount] ), REMOVEFILTERS ( 'Date' ), 'Date'[Month Start] = _b ),
-            "@now", CALCULATE ( SUM ( MRR[MRR Amount] ), REMOVEFILTERS ( 'Date' ), 'Date'[Month Start] = _m )
-        )
-    VAR _cohort = FILTER ( _t, NOT ISBLANK ( [@base] ) )
-    RETURN
-        DIVIDE ( SUMX ( _cohort, [@now] ), SUMX ( _cohort, [@base] ) )
+    VAR _b=EDATE(MAX('Date'[Month Start]),-12) RETURN CALCULATE(DIVIDE(SUM(MRR[MRR 12M Later])+0,SUM(MRR[MRR Amount])),REMOVEFILTERS('Date'),'Date'[Month Start]=_b)
     // format: 0.0%
 
 // Gross revenue retention: like NRR but capped at each account's starting MRR (no expansion credit).
 [GRR (12M)] =
-    VAR _m = MAX ( 'Date'[Month Start] )
-    VAR _b = EDATE ( _m, -12 )
-    VAR _t =
-        ADDCOLUMNS (
-            VALUES ( Accounts[Account ID] ),
-            "@base", CALCULATE ( SUM ( MRR[MRR Amount] ), REMOVEFILTERS ( 'Date' ), 'Date'[Month Start] = _b ),
-            "@now", CALCULATE ( SUM ( MRR[MRR Amount] ), REMOVEFILTERS ( 'Date' ), 'Date'[Month Start] = _m )
-        )
-    VAR _cohort = FILTER ( _t, NOT ISBLANK ( [@base] ) )
-    RETURN
-        DIVIDE ( SUMX ( _cohort, MIN ( COALESCE ( [@now], 0 ), [@base] ) ), SUMX ( _cohort, [@base] ) )
+    VAR _b=EDATE(MAX('Date'[Month Start]),-12) RETURN CALCULATE(DIVIDE(SUMX(MRR,MIN(COALESCE(MRR[MRR 12M Later],0),MRR[MRR Amount])),SUM(MRR[MRR Amount])),REMOVEFILTERS('Date'),'Date'[Month Start]=_b)
     // format: 0.0%
 
-// ==================== 4. Unit Economics ====================
+// ==================== MRR: 4. Unit Economics ====================
 
 // Assumption used for LTV and payback. Edit to the company's actual gross margin.
 [Gross Margin % (assumed)] =
@@ -149,6 +115,463 @@ MRR[Churn Month] =
     DIVIDE ( [CAC], [ARPA] * [Gross Margin % (assumed)] )
     // format: 0.0" mo"
 
+// ==================== MRR: 6. Targets (editable) ====================
+
+[Target NRR] =
+    1
+    // format: 0%
+
+[Target GRR] =
+    0.9
+    // format: 0%
+
+[Target LTV:CAC] =
+    3
+    // format: 0"x"
+
+[Target Payback] =
+    12
+    // format: 0" mo"
+
+// ==================== MRR: 5. Report ====================
+
+// Month picked in the report. Falls back to the latest month with data.
+[As Of] =
+    COALESCE(SELECTEDVALUE('As Of'[Month Start]),CALCULATE(MAX(MRR[Month]),REMOVEFILTERS()))
+    // format: mmm yyyy
+
+[ARR Now] =
+    VAR m=EDATE([As Of],0) RETURN CALCULATE([ARR],REMOVEFILTERS('Date'),'Date'[Month Start]=m)
+    // format: \$#,0
+
+[ARR Year Ago] =
+    VAR m=EDATE([As Of],-12) RETURN CALCULATE([ARR],REMOVEFILTERS('Date'),'Date'[Month Start]=m)
+    // format: \$#,0
+
+[ARR Growth %] =
+    IF(NOT ISBLANK([ARR Now]),DIVIDE([ARR Now],[ARR Year Ago])-1)
+    // format: +0%;-0%;0%
+
+[Customers Now] =
+    VAR m=EDATE([As Of],0) RETURN CALCULATE([Active Customers],REMOVEFILTERS('Date'),'Date'[Month Start]=m)
+    // format: #,0
+
+[Customers Year Ago] =
+    VAR m=EDATE([As Of],-12) RETURN CALCULATE([Active Customers],REMOVEFILTERS('Date'),'Date'[Month Start]=m)
+    // format: #,0
+
+[NRR Now] =
+    VAR m=EDATE([As Of],0) RETURN CALCULATE([NRR (12M)],REMOVEFILTERS('Date'),'Date'[Month Start]=m)
+    // format: 0.0%
+
+[GRR Now] =
+    VAR m=EDATE([As Of],0) RETURN CALCULATE([GRR (12M)],REMOVEFILTERS('Date'),'Date'[Month Start]=m)
+    // format: 0.0%
+
+[ARPA Now] =
+    VAR m=EDATE([As Of],0) RETURN CALCULATE([ARPA],REMOVEFILTERS('Date'),'Date'[Month Start]=m)
+    // format: \$#,0
+
+// Last 12 months, annualised.
+[New ARR] =
+    VAR m=[As Of] VAR a=EDATE(m,-11) VAR b=EOMONTH(m,0) RETURN CALCULATE([New MRR]*12,REMOVEFILTERS('Date'),'Date'[Date]>=a&&'Date'[Date]<=b)
+    // format: +\$#,0;-\$#,0;\$0
+
+// Last 12 months, annualised.
+[Expansion ARR] =
+    VAR m=[As Of] VAR a=EDATE(m,-11) VAR b=EOMONTH(m,0) RETURN CALCULATE([Expansion MRR]*12,REMOVEFILTERS('Date'),'Date'[Date]>=a&&'Date'[Date]<=b)
+    // format: +\$#,0;-\$#,0;\$0
+
+// Last 12 months, annualised.
+[Downgrade ARR] =
+    VAR m=[As Of] VAR a=EDATE(m,-11) VAR b=EOMONTH(m,0) RETURN CALCULATE([Contraction MRR]*12,REMOVEFILTERS('Date'),'Date'[Date]>=a&&'Date'[Date]<=b)
+    // format: +\$#,0;-\$#,0;\$0
+
+// Last 12 months, annualised.
+[Churned ARR] =
+    VAR m=[As Of] VAR a=EDATE(m,-11) VAR b=EOMONTH(m,0) RETURN CALCULATE([Churned MRR]*12,REMOVEFILTERS('Date'),'Date'[Date]>=a&&'Date'[Date]<=b)
+    // format: +\$#,0;-\$#,0;\$0
+
+[ARR Lost] =
+    -[Churned ARR]
+    // format: \$#,0
+
+[Churn 12M] =
+    VAR m=[As Of] VAR a=EDATE(m,-11) VAR b=EOMONTH(m,0) RETURN CALCULATE([Logo Churn Rate],REMOVEFILTERS('Date'),'Date'[Date]>=a&&'Date'[Date]<=b)
+    // format: 0.0%
+
+[Customers Lost 12M] =
+    VAR m=[As Of] VAR a=EDATE(m,-11) VAR b=EOMONTH(m,0) RETURN CALCULATE([Churned Customers],REMOVEFILTERS('Date'),'Date'[Date]>=a&&'Date'[Date]<=b)
+    // format: #,0
+
+[New Customers 12M] =
+    VAR m=[As Of] VAR a=EDATE(m,-11) VAR b=EOMONTH(m,0) RETURN CALCULATE([New Customers],REMOVEFILTERS('Date'),'Date'[Date]>=a&&'Date'[Date]<=b)
+    // format: #,0
+
+[LTV Now] =
+    VAR m=[As Of] VAR a=EDATE(m,-11) VAR b=EOMONTH(m,0) RETURN CALCULATE([LTV],REMOVEFILTERS('Date'),'Date'[Date]>=a&&'Date'[Date]<=b)
+    // format: \$#,0
+
+// Marketing spend is recorded by channel only, so CAC is hidden when a customer filter is on.
+[Spend Tracked] =
+    NOT(ISFILTERED(Accounts[Segment])||ISFILTERED(Accounts[Region])||ISFILTERED(Accounts[Industry]))
+
+[Spend 12M] =
+    IF([Spend Tracked],VAR m=[As Of] VAR a=EDATE(m,-11) VAR b=EOMONTH(m,0) RETURN CALCULATE([Marketing Spend],REMOVEFILTERS('Date'),'Date'[Date]>=a&&'Date'[Date]<=b))
+    // format: \$#,0
+
+[CAC Now] =
+    IF([Spend Tracked],VAR m=[As Of] VAR a=EDATE(m,-11) VAR b=EOMONTH(m,0) RETURN CALCULATE([CAC],REMOVEFILTERS('Date'),'Date'[Date]>=a&&'Date'[Date]<=b))
+    // format: \$#,0
+
+[LTV:CAC Now] =
+    IF([Spend Tracked],VAR m=[As Of] VAR a=EDATE(m,-11) VAR b=EOMONTH(m,0) RETURN CALCULATE([LTV:CAC],REMOVEFILTERS('Date'),'Date'[Date]>=a&&'Date'[Date]<=b))
+    // format: 0.0"x"
+
+[Payback Now] =
+    IF([Spend Tracked],VAR m=[As Of] VAR a=EDATE(m,-11) VAR b=EOMONTH(m,0) RETURN CALCULATE([CAC Payback (Months)],REMOVEFILTERS('Date'),'Date'[Date]>=a&&'Date'[Date]<=b))
+    // format: 0.0" mo"
+
+[Spend Share] =
+    DIVIDE([Spend 12M],CALCULATE([Spend 12M],REMOVEFILTERS(Channel)))
+    // format: 0%
+
+[New ARR Share] =
+    DIVIDE([New ARR],CALCULATE([New ARR],REMOVEFILTERS(Channel)))
+    // format: 0%
+
+[Company Growth] =
+    CALCULATE([ARR Growth %],ALLSELECTED(Accounts),ALLSELECTED(Channel))
+    // format: +0%;-0%;0%
+
+// Drives the ARR bridge. The opening balance sits in the first step.
+[Bridge Amount] =
+    VAR k=SELECTEDVALUE('Bridge Step'[Order]) VAR p=SELECTEDVALUE('Bridge Point'[Order])
+    VAR d=SWITCH(k,1,[New ARR],2,[Expansion ARR],3,[Downgrade ARR],4,[Churned ARR],[New ARR]+[Expansion ARR]+[Downgrade ARR]+[Churned ARR])
+    RETURN IF(NOT ISBLANK([ARR Now]),IF(ISBLANK(k)||k=1,[ARR Year Ago],0)+IF(p=2,d,0))
+    // format: \$#,0
+
+[New in Month] =
+    VAR m=[As Of] VAR p=MAX('Date'[Month Start]) RETURN IF(p<=m&&p>EDATE(m,-12),[New MRR])
+    // format: \$#,0
+
+[Expansion in Month] =
+    VAR m=[As Of] VAR p=MAX('Date'[Month Start]) RETURN IF(p<=m&&p>EDATE(m,-12),[Expansion MRR])
+    // format: \$#,0
+
+[Lost in Month] =
+    VAR m=[As Of] VAR p=MAX('Date'[Month Start]) RETURN IF(p<=m&&p>EDATE(m,-12),[Contraction MRR]+[Churned MRR])
+    // format: \$#,0
+
+[Net in Month] =
+    VAR m=[As Of] VAR p=MAX('Date'[Month Start]) RETURN IF(p<=m&&p>EDATE(m,-12),[Net New MRR])
+    // format: +\$#,0;-\$#,0;\$0
+
+[Revenue Churn in Month] =
+    VAR m=[As Of] VAR p=MAX('Date'[Month Start]) RETURN IF(p<=m&&p>EDATE(m,-12),VAR q=EDATE(p,-1) RETURN DIVIDE(-[Churned MRR],CALCULATE([MRR],REMOVEFILTERS('Date'),'Date'[Month Start]=q))+0)
+    // format: 0.0%
+
+[NRR Trend] =
+    VAR m=[As Of] VAR p=MAX('Date'[Month Start]) RETURN IF(p<=m&&p>EDATE(m,-24),[NRR (12M)])
+    // format: 0.0%
+
+[GRR Trend] =
+    VAR m=[As Of] VAR p=MAX('Date'[Month Start]) RETURN IF(p<=m&&p>EDATE(m,-24),[GRR (12M)])
+    // format: 0.0%
+
+// Share of a joining quarter's customers still active k quarters later. Shown only once every customer in the group has reached that age.
+[Cohort Share] =
+    VAR k=SELECTEDVALUE('Quarters Since'[N]) VAR m=[As Of] VAR lastJoin=DATE(YEAR(MAX(Accounts[Signup Month])),QUARTER(MAX(Accounts[Signup Month]))*3,1)
+    VAR n=COUNTROWS(Accounts) VAR act=CALCULATE(COUNTROWS(MRR),REMOVEFILTERS('Date'),MRR[Months Since Signup]=3*k)
+    RETURN IF(HASONEVALUE(Accounts[Signup Quarter Sort])&&k>0&&EDATE(lastJoin,3*k)<=m,DIVIDE(act+0,n))
+    // format: 0%
+
+[Cohort Cell] =
+    VAR k=SELECTEDVALUE('Quarters Since'[N]) VAR m=[As Of] VAR n=CALCULATE(COUNTROWS(Accounts),KEEPFILTERS(Accounts[Signup Month]<=m)) VAR s=[Cohort Share]
+    RETURN IF(k=0,IF(n>0,FORMAT(n,"0")),IF(NOT ISBLANK(s),FORMAT(s*100,"0")))
+
+[Cohort Color] =
+    VAR s=[Cohort Share] VAR u=MAX(0,MIN(1,(s-0.3)/0.6)) RETURN IF(NOT ISBLANK(s),"rgb("&INT(13+33*u)&","&INT(35+109*u)&","&INT(66+189*u)&")")
+
+[Cohort Text] =
+    IF([Cohort Share]>0.78,"#04101F","#EAF4FF")
+
+[Level NRR] =
+    IF(NOT ISBLANK([NRR Now]),VAR g=DIVIDE([NRR Now],[Target NRR])-1 RETURN IF(g>=0,0,IF(g>-0.1,1,2)))
+
+[Level GRR] =
+    IF(NOT ISBLANK([GRR Now]),VAR g=DIVIDE([GRR Now],[Target GRR])-1 RETURN IF(g>=0,0,IF(g>-0.1,1,2)))
+
+[Level LTV] =
+    IF(NOT ISBLANK([LTV:CAC Now]),VAR g=DIVIDE([LTV:CAC Now],[Target LTV:CAC])-1 RETURN IF(g>=0,0,IF(g>-0.1,1,2)))
+
+[Level Payback] =
+    IF(NOT ISBLANK([Payback Now]),VAR g=1-DIVIDE([Payback Now],[Target Payback]) RETURN IF(g>=0,0,IF(g>-0.1,1,2)))
+
+// Worst of LTV:CAC, net retention and payback. 0 on track, 1 watch, 2 act.
+[Channel Level] =
+    IF(NOT ISBLANK([ARR Now]),MAX(MAX([Level LTV],[Level NRR]),[Level Payback]))
+    // format: 0
+
+[Channel Status] =
+    VAR l=[Channel Level] RETURN IF(NOT ISBLANK(l),SWITCH(l,0,"▲ On track",1,"● Watch","▼ Act"))
+
+[Channel Status Color] =
+    VAR l=[Channel Level] RETURN IF(NOT ISBLANK(l),SWITCH(l,0,"#2FD6A3",1,"#FFC24B","#FF7A45"))
+
+[Channel Status Back] =
+    VAR l=[Channel Level] RETURN IF(NOT ISBLANK(l),SWITCH(l,0,"#0E3037",1,"#2E2C2C","#2E2229"))
+
+// Rule-based suggestion from status, net retention, churn and payback.
+[Suggested Action] =
+    VAR l=[Channel Level] VAR allc=CALCULATETABLE(VALUES(Channel[Channel]),REMOVEFILTERS(Channel))
+    VAR good=FILTER(allc,[Channel Level]=0) VAR best=MAXX(TOPN(1,good,[NRR Now],DESC),Channel[Channel]) VAR cheap=MAXX(TOPN(1,FILTER(allc,NOT ISBLANK([CAC Now])),[CAC Now],ASC),Channel[Channel]) VAR me_=SELECTEDVALUE(Channel[Channel]) VAR co=CALCULATE([Churn 12M],REMOVEFILTERS(Channel))
+    RETURN IF(ISBLANK(l)||ISBLANK(me_),BLANK(),SWITCH(TRUE(),[Level LTV]=2,IF(ISBLANK(best),"Pause and review","Pause, shift budget to "&best),[Level NRR]=2,"Fix retention before adding spend",[Level Payback]=2,"Cut cost per new customer",[Level LTV]=1,"Lower the cost per customer",[NRR Now]<[Target NRR]&&[Churn 12M]>co,"Tighten targeting to larger accounts",[NRR Now]<[Target NRR],"Add 90-day onboarding check-ins",[Level Payback]=1,"Shorten the sales cycle",me_=cheap,"Scale: lowest cost per customer",me_=best,"Scale: best retention","Scale up gradually"))
+
+// ==================== MRR: 7. Colours ====================
+
+[NRR Color] =
+    IF([NRR Now]<[Target NRR],"#FF7A45","#2E90FF")
+
+[LTV Color] =
+    IF([LTV:CAC Now]<[Target LTV:CAC],"#FF7A45","#2E90FF")
+
+[Payback Color] =
+    IF([Payback Now]>[Target Payback],"#FF7A45","#2E90FF")
+
+[Segment Churn Color] =
+    IF([Churn 12M]=MAXX(ALLSELECTED(Accounts[Segment]),[Churn 12M]),"#FF7A45","#2E90FF")
+
+[Lost Color] =
+    IF([ARR Lost]=MAXX(ALLSELECTED(Channel[Channel]),[ARR Lost]),"#FF7A45","#2E90FF")
+
+[Region GRR Color] =
+    IF([GRR Now]=MINX(ALLSELECTED(Accounts[Region]),[GRR Now]),"#FF7A45","#2E90FF")
+
+[Month Churn Color] =
+    IF([Revenue Churn in Month]=MAXX(ALLSELECTED('Date'[Month Label],'Date'[Year Month]),[Revenue Churn in Month]),"#FF7A45","#2E90FF")
+
+[Growth Color] =
+    IF([ARR Growth %]>=[Company Growth],"#2E90FF","#6F8FBA")
+
+[NRR Text] =
+    IF([NRR Now]<[Target NRR],"#FF7A45","#EAF4FF")
+
+[LTV Text] =
+    IF([LTV:CAC Now]<[Target LTV:CAC],"#FF7A45","#EAF4FF")
+
+[Payback Text] =
+    IF([Payback Now]>[Target Payback]&&NOT ISBLANK([Payback Now]),"#FF7A45","#EAF4FF")
+
+[Lost Text] =
+    "#FF7A45"
+
+// ==================== MRR: 8. Accounts ====================
+
+[ARR 3M Ago] =
+    VAR m=EDATE([As Of],-3) RETURN CALCULATE([ARR],REMOVEFILTERS('Date'),'Date'[Month Start]=m)
+    // format: \$#,0
+
+[ARR Change 3M] =
+    IF(NOT ISBLANK([ARR Now])&&NOT ISBLANK([ARR 3M Ago]),[ARR Now]-[ARR 3M Ago])
+    // format: +\$#,0;-\$#,0;\$0
+
+[ARR Change 3M %] =
+    DIVIDE([ARR Change 3M],[ARR 3M Ago])
+    // format: +0%;-0%;0%
+
+[Plan Now] =
+    VAR m=EDATE([As Of],0) RETURN CALCULATE(SELECTEDVALUE(MRR[Plan]),REMOVEFILTERS('Date'),'Date'[Month Start]=m)
+
+[Cut Flag] =
+    IF(HASONEVALUE(Accounts[Account ID])&&[ARR Change 3M]<-0.005,1,0)
+    // format: 0
+
+// ==================== MRR: 9. Headlines ====================
+
+[Period] =
+    FORMAT(EDATE([As Of],-12),"mmmm yyyy")&" to "&FORMAT([As Of],"mmmm yyyy")
+
+[Head Overview] =
+    VAR a=[ARR Now] VAR g=[ARR Growth %] VAR w=MAXX(TOPN(1,FILTER(VALUES(Channel[Channel]),NOT ISBLANK([NRR Now])),[NRR Now],ASC),Channel[Channel]) VAR wn=MINX(VALUES(Channel[Channel]),[NRR Now])
+    RETURN IF(ISBLANK([ARR Now]),"No customers in this selection. Clear a filter to see results.",IF(ISBLANK(g),"ARR is "&(IF(a<0,"−","")&"$"&IF(ABS(a)>=999500,FORMAT(ABS(a)/1000000,"0.0")&"M",IF(ABS(a)>=1000,FORMAT(ABS(a)/1000,"0")&"K",FORMAT(ABS(a),"0")))),"ARR "&IF(g<0,"fell ","grew ")&FORMAT(ABS(g),"0%")&" to "&(IF(a<0,"−","")&"$"&IF(ABS(a)>=999500,FORMAT(ABS(a)/1000000,"0.0")&"M",IF(ABS(a)>=1000,FORMAT(ABS(a)/1000,"0")&"K",FORMAT(ABS(a),"0")))))&IF(NOT ISBLANK(wn)&&wn<0.9,", but "&w&" customers do not stay","; net retention is "&FORMAT([NRR Now],"0.0%")))
+
+[Sub Overview] =
+    VAR w=MAXX(TOPN(1,FILTER(VALUES(Channel[Channel]),NOT ISBLANK([NRR Now])),[NRR Now],ASC),Channel[Channel]) VAR s=DIVIDE(CALCULATE([ARR Now],Channel[Channel]=w),[ARR Now]) VAR l=DIVIDE(CALCULATE([ARR Lost],Channel[Channel]=w),[ARR Lost])
+    RETURN IF(ISBLANK([ARR Now]),"The report covers January 2023 to December 2025",w&" is "&FORMAT(s,"0%")&" of ARR and "&FORMAT(l,"0%")&" of the ARR lost to churn in the last 12 months")
+
+[Head Bridge] =
+    VAR n=[New ARR] VAR c=[ARR Lost] RETURN IF(ISBLANK([ARR Now]),"No bridge to show","New customers added "&(IF(n<0,"−","")&"$"&IF(ABS(n)>=999500,FORMAT(ABS(n)/1000000,"0.00")&"M",IF(ABS(n)>=1000,FORMAT(ABS(n)/1000,"0")&"K",FORMAT(ABS(n),"0"))))&"; churn took back "&(IF(c<0,"−","")&"$"&IF(ABS(c)>=999500,FORMAT(ABS(c)/1000000,"0.00")&"M",IF(ABS(c)>=1000,FORMAT(ABS(c)/1000,"0")&"K",FORMAT(ABS(c),"0")))))
+
+[Sub Bridge] =
+    "ARR bridge, "&[Period]
+
+[Head NRR] =
+    VAR n=[NRR Now] RETURN IF(ISBLANK(n),"No customers from 12 months ago","Net retention is "&FORMAT(n,"0.0%")&IF(n>=1.1,"; existing customers drive growth",IF(n>=1,"; the base barely grows without new sales","; the base shrinks without new sales")))
+
+[Head Channels] =
+    VAR t=FILTER(VALUES(Channel[Channel]),[Channel Level]=2) VAR n=COUNTROWS(t) RETURN IF(ISBLANK([ARR Now]),"No channels to show",IF(ISBLANK(n),"No channel needs action",IF(n=1,CONCATENATEX(t,Channel[Channel])&" is the one channel that needs action",n&" channels need action now")))
+
+[Head Months] =
+    VAR t=FILTER(CALCULATETABLE(VALUES('Date'[Month Start]),REMOVEFILTERS('Date')),NOT ISBLANK([Net in Month])) VAR w=MAXX(TOPN(1,t,[Net in Month],ASC),'Date'[Month Start]) RETURN IF(ISEMPTY(t),"No months to show",FORMAT(w,"mmmm")&" was the weakest month for growth")
+
+[Head Growth] =
+    VAR d=[ARR Now]-[ARR Year Ago] VAR ad=ABS(d) VAR t=ADDCOLUMNS(VALUES(Accounts[Segment]),"d",[ARR Now]-[ARR Year Ago]) VAR w=MAXX(TOPN(1,t,[d],DESC),Accounts[Segment]) VAR s=DIVIDE(MAXX(t,[d]),d)
+    RETURN IF(ISBLANK([ARR Now]),"No customers in this selection. Clear a filter to see results.",IF(COUNTROWS(t)=1,w&" ARR "&IF(d<0,"fell","grew")&" by "&(IF(ad<0,"−","")&"$"&IF(ABS(ad)>=999500,FORMAT(ABS(ad)/1000000,"0.0")&"M",IF(ABS(ad)>=1000,FORMAT(ABS(ad)/1000,"0")&"K",FORMAT(ABS(ad),"0")))),w&" brought "&FORMAT(s,"0%")&" of the "&(IF(d<0,"−","")&"$"&IF(ABS(d)>=999500,FORMAT(ABS(d)/1000000,"0.0")&"M",IF(ABS(d)>=1000,FORMAT(ABS(d)/1000,"0")&"K",FORMAT(ABS(d),"0"))))&" ARR growth"))
+
+[Sub Growth] =
+    VAR c=[Customers Now] VAR g=DIVIDE(c,[Customers Year Ago])-1 RETURN IF(ISBLANK([ARR Now]),"The report covers January 2023 to December 2025",FORMAT(c,"#,0")&" customers, "&IF(g<0,"down ","up ")&FORMAT(ABS(g),"0%")&" in a year. Average revenue per customer is $"&FORMAT([ARPA Now],"#,0")&" a month")
+
+[Head Moves] =
+    VAR t=FILTER(CALCULATETABLE(VALUES('Date'[Month Start]),REMOVEFILTERS('Date')),NOT ISBLANK([Net in Month])) VAR a=MINX(t,[Net in Month]) VAR b=MAXX(t,[Net in Month]) VAR n=COUNTROWS(FILTER(t,[Net in Month]<0)) RETURN IF(ISEMPTY(t),"No months to show",IF(ISBLANK(n),"Every month added net revenue, from "&(IF(a<0,"−","")&"$"&IF(ABS(a)>=999500,FORMAT(ABS(a)/1000000,"0.00")&"M",IF(ABS(a)>=1000,FORMAT(ABS(a)/1000,"0")&"K",FORMAT(ABS(a),"0"))))&" to "&(IF(b<0,"−","")&"$"&IF(ABS(b)>=999500,FORMAT(ABS(b)/1000000,"0.00")&"M",IF(ABS(b)>=1000,FORMAT(ABS(b)/1000,"0")&"K",FORMAT(ABS(b),"0")))),n&" of "&COUNTROWS(t)&" months lost net revenue"))
+
+[Head Segments] =
+    IF(ISBLANK([ARR Now]),"No segments to show",IF(COUNTROWS(FILTER(VALUES(Accounts[Segment]),[ARR Now]>0))=1,SELECTEDVALUE(Accounts[Segment],"This segment")&" ARR against last year",MAXX(TOPN(1,FILTER(VALUES(Accounts[Segment]),NOT ISBLANK([ARR Growth %])),[ARR Growth %],DESC),Accounts[Segment])&" is growing fastest"))
+
+[Head Region Growth] =
+    IF(ISBLANK([ARR Now]),"No regions to show",MAXX(TOPN(1,FILTER(VALUES(Accounts[Region]),NOT ISBLANK([ARR Growth %])),[ARR Growth %],DESC),Accounts[Region])&" leads growth by region")
+
+[Head Industry Growth] =
+    IF(ISBLANK([ARR Now]),"No industries to show",MAXX(TOPN(1,FILTER(VALUES(Accounts[Industry]),NOT ISBLANK([ARR Growth %])),[ARR Growth %],DESC),Accounts[Industry])&" grew fastest")
+
+[Head Channel Growth] =
+    VAR g=MAXX(TOPN(1,FILTER(VALUES(Channel[Channel]),NOT ISBLANK([ARR Growth %])),[ARR Growth %],DESC),Channel[Channel]) VAR c=MAXX(TOPN(1,FILTER(VALUES(Channel[Channel]),NOT ISBLANK([Churn 12M])),[Churn 12M],DESC),Channel[Channel]) RETURN IF(ISBLANK([ARR Now]),"No channels to show",g&" grew fastest"&IF(g=c,", but loses customers fastest",""))
+
+[Sub Region Growth] =
+    "ARR growth by region, "&[Period]
+
+[Sub Industry Growth] =
+    "ARR growth by industry, "&[Period]
+
+[Sub Channel Growth] =
+    "ARR growth by channel, "&[Period]
+
+[Head Retention] =
+    VAR w=MAXX(TOPN(1,FILTER(VALUES(Channel[Channel]),NOT ISBLANK([NRR Now])),[NRR Now],ASC),Channel[Channel]) VAR n=MINX(VALUES(Channel[Channel]),[NRR Now]) RETURN IF(ISBLANK([ARR Now]),"No customers in this selection. Clear a filter to see results.","Net retention is "&FORMAT([NRR Now],"0.0%")&IF(n<0.9,", but "&w&" keeps only "&FORMAT(n,"0%"),"; the lowest channel is "&w&" at "&FORMAT(n,"0%")))
+
+[Sub Retention] =
+    IF(ISBLANK([ARR Now]),"The report covers January 2023 to December 2025","Gross retention is "&FORMAT([GRR Now],"0.0%")&" against a "&FORMAT([Target GRR],"0%")&" target. "&FORMAT([Customers Lost 12M]+0,"#,0")&" customers left in the last 12 months")
+
+[Head Cohort] =
+    VAR v=AVERAGEX(VALUES(Accounts[Signup Quarter Sort]),CALCULATE([Cohort Share],'Quarters Since'[N]=4)) RETURN IF(ISBLANK(v),"No customers have reached a year yet","About "&FORMAT(v,"0%")&" of customers are still here after a year")
+
+[Head Channel NRR] =
+    VAR b=MAXX(TOPN(1,FILTER(VALUES(Channel[Channel]),NOT ISBLANK([NRR Now])),[NRR Now],DESC),Channel[Channel]) VAR w=MAXX(TOPN(1,FILTER(VALUES(Channel[Channel]),NOT ISBLANK([NRR Now])),[NRR Now],ASC),Channel[Channel]) RETURN IF(ISBLANK([ARR Now]),"No channels to show",b&" leads on revenue kept; "&w&" is last")
+
+[Head Segment Churn] =
+    VAR t=FILTER(VALUES(Accounts[Segment]),[Churn 12M]>0) VAR a=MAXX(TOPN(1,FILTER(VALUES(Accounts[Segment]),NOT ISBLANK([Churn 12M])),[Churn 12M],DESC),Accounts[Segment]) VAR b=MAXX(TOPN(1,t,[Churn 12M],ASC),Accounts[Segment]) VAR x=DIVIDE(MAXX(t,[Churn 12M]),MINX(t,[Churn 12M])) RETURN IF(ISBLANK([ARR Now]),"No segments to show",IF(COUNTROWS(t)<2,a&" loses "&FORMAT([Churn 12M],"0.0%")&" of customers a month",a&" customers leave "&FORMAT(x,"0")&"x as often as "&b))
+
+[Head Lost] =
+    IF([ARR Lost]>0,MAXX(TOPN(1,FILTER(VALUES(Channel[Channel]),NOT ISBLANK([ARR Lost])),[ARR Lost],DESC),Channel[Channel])&" lost the most ARR","No ARR was lost to churn")
+
+[Head Churn Month] =
+    VAR t=FILTER(CALCULATETABLE(VALUES('Date'[Month Start]),REMOVEFILTERS('Date')),NOT ISBLANK([Revenue Churn in Month])) RETURN IF(ISBLANK([ARR Now])||ISEMPTY(t),"No months to show",FORMAT(MAXX(TOPN(1,t,[Revenue Churn in Month],DESC),'Date'[Month Start]),"mmmm")&" had the highest revenue churn")
+
+[Head Region GRR] =
+    VAR w=MAXX(TOPN(1,FILTER(VALUES(Accounts[Region]),NOT ISBLANK([GRR Now])),[GRR Now],ASC),Accounts[Region]) VAR n=MINX(VALUES(Accounts[Region]),[GRR Now]) RETURN IF(ISBLANK([ARR Now]),"No regions to show",IF(n>=[Target GRR],"Every region meets the target",w&IF(COUNTROWS(FILTER(VALUES(Accounts[Region]),[ARR Now]>0))=1," is below target"," is the region furthest below target")))
+
+[Head Acquisition] =
+    VAR b=MAXX(TOPN(1,FILTER(VALUES(Channel[Channel]),NOT ISBLANK([LTV:CAC Now])),[LTV:CAC Now],DESC),Channel[Channel]) VAR w=MAXX(TOPN(1,FILTER(VALUES(Channel[Channel]),NOT ISBLANK([LTV:CAC Now])),[LTV:CAC Now],ASC),Channel[Channel]) RETURN IF(NOT [Spend Tracked],"Clear the segment and region filters to see returns",b&" returns "&FORMAT(MAXX(VALUES(Channel[Channel]),[LTV:CAC Now]),"0.0")&"x its cost; "&w&" returns "&FORMAT(MINX(VALUES(Channel[Channel]),[LTV:CAC Now]),"0.0")&"x")
+
+[Sub Acquisition] =
+    VAR s=[Spend 12M] RETURN IF(NOT [Spend Tracked],"Marketing spend is tracked by channel, not by segment or region",(IF(s<0,"−","")&"$"&IF(ABS(s)>=999500,FORMAT(ABS(s)/1000000,"0.00")&"M",IF(ABS(s)>=1000,FORMAT(ABS(s)/1000,"0")&"K",FORMAT(ABS(s),"0"))))&" of marketing spend won "&FORMAT([New Customers 12M],"#,0")&" customers in the last 12 months, at $"&FORMAT([CAC Now],"#,0")&" each")
+
+[Head LTV] =
+    VAR t=FILTER(VALUES(Channel[Channel]),NOT ISBLANK([LTV:CAC Now])) VAR n=COUNTROWS(FILTER(t,[LTV:CAC Now]>=[Target LTV:CAC]))+0 RETURN IF(ISEMPTY(t),"Return is not available for this filter",n&" of "&COUNTROWS(t)&" channels clear the "&[Target LTV:CAC]&"x target")
+
+[Head Payback] =
+    VAR t=FILTER(VALUES(Channel[Channel]),NOT ISBLANK([Payback Now])) VAR s=FILTER(t,[Payback Now]>[Target Payback]) VAR n=COUNTROWS(s) RETURN IF(ISEMPTY(t),"Payback is not available for this filter",IF(ISBLANK(n),"Every channel pays back within "&[Target Payback]&" months",IF(n=1,CONCATENATEX(s,Channel[Channel])&" takes longer than "&[Target Payback]&" months to pay back",n&" channels take longer than "&[Target Payback]&" months to pay back")))
+
+[Head Spend] =
+    VAR w=MAXX(TOPN(1,FILTER(VALUES(Channel[Channel]),NOT ISBLANK([Spend 12M])),[Spend 12M],DESC),Channel[Channel]) RETURN IF(NOT [Spend Tracked],"Spend share is not available for this filter",w&" takes "&FORMAT(CALCULATE([Spend Share],Channel[Channel]=w),"0%")&" of spend for "&FORMAT(CALCULATE([New ARR Share],Channel[Channel]=w),"0%")&" of new ARR")
+
+[Head Accounts] =
+    VAR t=FILTER(VALUES(Accounts[Account ID]),[Cut Flag]=1) VAR n=COUNTROWS(t)+0 RETURN IF(n=0,"No customer cut spend in the last three months",n&IF(n=1," customer"," customers")&" cut spend in the last three months; call these first")
+
+[Sub Accounts] =
+    VAR t=FILTER(VALUES(Accounts[Account ID]),[Cut Flag]=1) VAR a=-SUMX(t,[ARR Change 3M]) VAR b=SUMX(t,[ARR Now]) RETURN IF(ISEMPTY(t),"Pick another month, segment or region","Together they cut "&(IF(a<0,"−","")&"$"&IF(ABS(a)>=999500,FORMAT(ABS(a)/1000000,"0.00")&"M",IF(ABS(a)>=1000,FORMAT(ABS(a)/1000,"0")&"K",FORMAT(ABS(a),"0"))))&" of ARR and still pay "&(IF(b<0,"−","")&"$"&IF(ABS(b)>=999500,FORMAT(ABS(b)/1000000,"0.00")&"M",IF(ABS(b)>=1000,FORMAT(ABS(b)/1000,"0")&"K",FORMAT(ABS(b),"0"))))&". Use the ••• menu on the table to export the list")
+
+[Data Through] =
+    "Data through "&FORMAT(EOMONTH(CALCULATE(MAX(MRR[Month]),REMOVEFILTERS()),0),"d mmm yyyy")&"  ·  Refreshed "&FORMAT(MAX('Refresh Log'[Refreshed At]),"d mmm yyyy")
+
+// ==================== MRR: 10. KPI strips ====================
+
+[Meter NRR] =
+    VAR v=[NRR Now] VAR l=[Level NRR] VAR mx=1.25*[Target NRR]
+    VAR fc=SWITCH(l,0,"%232E90FF",1,"%23FFC24B","%23FF7A45") VAR tc=SWITCH(l,0,"%232FD6A3",1,"%23FFC24B","%23FF7A45") VAR tx=SWITCH(l,0,"▲ On track",1,"● Watch","▼ Act")
+    VAR seg=CONCATENATEX(GENERATESERIES(0,23),"<rect x='"&FORMAT([Value]*9.6,"0.0")&"' y='78' width='6.6' height='9' rx='1' fill='"&IF(NOT ISBLANK(v)&&([Value]+0.5)/24<=v/mx,fc,"%2316294A")&"'/>","",[Value],ASC)
+    RETURN "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='232' height='92' viewBox='0 0 232 92' font-family='Segoe UI'>"&IF(ISBLANK(v),"<text x='0' y='52' font-size='12.5' fill='%238FA9C8'>No customers from 12 months ago</text>","<rect x='148' y='0' width='82' height='24' rx='3' fill='"&tc&"' fill-opacity='0.16'/><text x='189' y='17' font-size='12.5' font-weight='600' text-anchor='middle' fill='"&tc&"'>"&tx&"</text><text x='0' y='52' font-size='12.5' fill='%238FA9C8'>"&"Target "&FORMAT([Target NRR]*100,"0")&"%25"&"</text>")&seg&"<rect x='"&FORMAT(230.4/1.25-2.5,"0.0")&"' y='74' width='2' height='17' fill='white'/></svg>"
+
+[Meter GRR] =
+    VAR v=[GRR Now] VAR l=[Level GRR] VAR mx=1.25*[Target GRR]
+    VAR fc=SWITCH(l,0,"%232E90FF",1,"%23FFC24B","%23FF7A45") VAR tc=SWITCH(l,0,"%232FD6A3",1,"%23FFC24B","%23FF7A45") VAR tx=SWITCH(l,0,"▲ On track",1,"● Watch","▼ Act")
+    VAR seg=CONCATENATEX(GENERATESERIES(0,23),"<rect x='"&FORMAT([Value]*9.6,"0.0")&"' y='78' width='6.6' height='9' rx='1' fill='"&IF(NOT ISBLANK(v)&&([Value]+0.5)/24<=v/mx,fc,"%2316294A")&"'/>","",[Value],ASC)
+    RETURN "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='232' height='92' viewBox='0 0 232 92' font-family='Segoe UI'>"&IF(ISBLANK(v),"<text x='0' y='52' font-size='12.5' fill='%238FA9C8'>No customers from 12 months ago</text>","<rect x='148' y='0' width='82' height='24' rx='3' fill='"&tc&"' fill-opacity='0.16'/><text x='189' y='17' font-size='12.5' font-weight='600' text-anchor='middle' fill='"&tc&"'>"&tx&"</text><text x='0' y='52' font-size='12.5' fill='%238FA9C8'>"&"Target "&FORMAT([Target GRR]*100,"0")&"%25"&"</text>")&seg&"<rect x='"&FORMAT(230.4/1.25-2.5,"0.0")&"' y='74' width='2' height='17' fill='white'/></svg>"
+
+[Meter LTV] =
+    VAR v=[LTV:CAC Now] VAR l=[Level LTV] VAR mx=2*[Target LTV:CAC]
+    VAR fc=SWITCH(l,0,"%232E90FF",1,"%23FFC24B","%23FF7A45") VAR tc=SWITCH(l,0,"%232FD6A3",1,"%23FFC24B","%23FF7A45") VAR tx=SWITCH(l,0,"▲ On track",1,"● Watch","▼ Act")
+    VAR seg=CONCATENATEX(GENERATESERIES(0,23),"<rect x='"&FORMAT([Value]*9.6,"0.0")&"' y='78' width='6.6' height='9' rx='1' fill='"&IF(NOT ISBLANK(v)&&([Value]+0.5)/24<=v/mx,fc,"%2316294A")&"'/>","",[Value],ASC)
+    RETURN "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='232' height='92' viewBox='0 0 232 92' font-family='Segoe UI'>"&IF(ISBLANK(v),"<text x='0' y='52' font-size='12.5' fill='%238FA9C8'>Not tracked by segment or region</text>","<rect x='148' y='0' width='82' height='24' rx='3' fill='"&tc&"' fill-opacity='0.16'/><text x='189' y='17' font-size='12.5' font-weight='600' text-anchor='middle' fill='"&tc&"'>"&tx&"</text><text x='0' y='52' font-size='12.5' fill='%238FA9C8'>"&"Target "&[Target LTV:CAC]&"x"&"</text>")&seg&"<rect x='"&FORMAT(230.4/2-2.5,"0.0")&"' y='74' width='2' height='17' fill='white'/></svg>"
+
+[Meter Payback] =
+    VAR v=[Payback Now] VAR l=[Level Payback] VAR mx=1.25*[Target Payback]
+    VAR fc=SWITCH(l,0,"%232E90FF",1,"%23FFC24B","%23FF7A45") VAR tc=SWITCH(l,0,"%232FD6A3",1,"%23FFC24B","%23FF7A45") VAR tx=SWITCH(l,0,"▲ On track",1,"● Watch","▼ Act")
+    VAR seg=CONCATENATEX(GENERATESERIES(0,23),"<rect x='"&FORMAT([Value]*9.6,"0.0")&"' y='78' width='6.6' height='9' rx='1' fill='"&IF(NOT ISBLANK(v)&&([Value]+0.5)/24<=v/mx,fc,"%2316294A")&"'/>","",[Value],ASC)
+    RETURN "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='232' height='92' viewBox='0 0 232 92' font-family='Segoe UI'>"&IF(ISBLANK(v),"<text x='0' y='52' font-size='12.5' fill='%238FA9C8'>Not tracked by segment or region</text>","<rect x='148' y='0' width='82' height='24' rx='3' fill='"&tc&"' fill-opacity='0.16'/><text x='189' y='17' font-size='12.5' font-weight='600' text-anchor='middle' fill='"&tc&"'>"&tx&"</text><text x='0' y='52' font-size='12.5' fill='%238FA9C8'>"&"Target "&[Target Payback]&" months or less"&"</text>")&seg&"<rect x='"&FORMAT(230.4/1.25-2.5,"0.0")&"' y='74' width='2' height='17' fill='white'/></svg>"
+
+[Strip ARR] =
+    VAR m=[As Of] VAR t=ADDCOLUMNS(GENERATESERIES(0,11),"v",VAR q=EDATE(m,[Value]-11) RETURN CALCULATE([ARR],REMOVEFILTERS('Date'),'Date'[Month Start]=q)+0)
+    VAR lo=MINX(t,[v]) VAR hi=MAXX(t,[v]) VAR pts=CONCATENATEX(t,FORMAT(212+[Value]*140/11,"0.0")&","&FORMAT(62-DIVIDE([v]-lo,hi-lo,0.5)*54,"0.0")," ",[Value],ASC) VAR ly=62-DIVIDE(MAXX(FILTER(t,[Value]=11),[v])-lo,hi-lo,0.5)*54
+    VAR g=[ARR Growth %] VAR o=[ARR Year Ago]
+    RETURN "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='400' height='110' viewBox='0 0 400 110' font-family='Segoe UI'>"&IF(ISBLANK([ARR Now]),"<text x='0' y='92' font-size='14' fill='%23CFE6FF'>No customers in this view</text>","<defs><linearGradient id='g' x1='0' x2='0' y1='0' y2='1'><stop offset='0' stop-color='%235FE3FF' stop-opacity='0.55'/><stop offset='1' stop-color='%235FE3FF' stop-opacity='0'/></linearGradient></defs><polygon points='212,66 "&pts&" 352,66' fill='url(%23g)'/><polyline points='"&pts&"' fill='none' stroke='%235FE3FF' stroke-width='2.5'/><circle cx='352' cy='"&FORMAT(ly,"0.0")&"' r='4.5' fill='%235FE3FF'/><text x='212' y='88' font-size='12' fill='%23CFE6FF'>"&FORMAT(EDATE(m,-11),"mmm")&" to "&FORMAT(m,"mmm yyyy")&"</text>"&IF(NOT ISBLANK(g),"<rect x='0' y='74' width='68' height='24' rx='3' fill='white'/><text x='34' y='91' font-size='13' font-weight='600' text-anchor='middle' fill='%230B3F96'>"&IF(g<0,"▼ −","▲ +")&FORMAT(ABS(g)*100,"0")&"%25</text><text x='78' y='91' font-size='13.5' fill='%23CFE6FF'>from "&(IF(o<0,"−","")&"$"&IF(ABS(o)>=999500,FORMAT(ABS(o)/1000000,"0.0")&"M",IF(ABS(o)>=1000,FORMAT(ABS(o)/1000,"0")&"K",FORMAT(ABS(o),"0"))))&"</text>"))&"</svg>"
+
+// ==================== MRR: 9. Headlines ====================
+
+[Foot] =
+    "Fictional company, synthetic data. Targets: net retention "&FORMAT([Target NRR],"0%")&", gross retention "&FORMAT([Target GRR],"0%")&", LTV:CAC "&[Target LTV:CAC]&"x, payback "&[Target Payback]&" months. Act = 10% or more worse than target. Watch = up to 10% worse. On track = at target or better."
+
+// ==================== MRR: 10. KPI strips ====================
+
+[Strip Segment Growth] =
+    VAR t=FILTER(ADDCOLUMNS(VALUES(Accounts[Segment]),"a",[ARR Now],"g",[ARR Growth %]),[a]>0) VAR n=COUNTROWS(t)
+    VAR b=CONCATENATEX(t,VAR a=[a] VAR k=COUNTROWS(FILTER(t,[a]>a))+0.5 RETURN "<text x='96' y='"&FORMAT(k*212/n+7,"0")&"' text-anchor='end' font-size='20' font-weight='600' fill='"&IF([g]<0,"%23FF7A45","%232FD6A3")&"'>"&IF([g]<0,"−","+")&FORMAT(ABS([g])*100,"0")&"%25</text>")
+    RETURN "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='100' height='212' viewBox='0 0 100 212' font-family='Segoe UI'>"&b&"</svg>"
+
+// ==================== MRR: 5. Report ====================
+
+[Bridge Axis Max] =
+    1.12*([ARR Year Ago]+[New ARR]+[Expansion ARR])
+    // format: \$#,0
+
+// ==================== Marketing Spend: 4. Unit Economics ====================
+
 [Marketing Spend] =
     SUM ( 'Marketing Spend'[Spend] )
     // format: \$#,0
+
+// ==================== Calculated columns ====================
+
+Accounts[Signup Quarter Sort] =
+    YEAR(Accounts[Signup Month])*10+QUARTER(Accounts[Signup Month])
+
+Accounts[Signup Quarter] =
+    "Q"&QUARTER(Accounts[Signup Month])&" "&YEAR(Accounts[Signup Month])
+
+MRR[Prev Month MRR] =
+    LOOKUPVALUE ( MRR[MRR Amount], MRR[Account ID], MRR[Account ID], MRR[Month], EDATE ( MRR[Month], -1 ) )
+
+MRR[Churn Month] =
+    VAR _next = LOOKUPVALUE ( MRR[MRR Amount], MRR[Account ID], MRR[Account ID], MRR[Month], EDATE ( MRR[Month], 1 ) )
+    VAR _lastDataMonth = MAX ( MRR[Month] )
+    RETURN
+        IF ( ISBLANK ( _next ) && MRR[Month] < _lastDataMonth, EDATE ( MRR[Month], 1 ) )
+
+MRR[MRR 12M Later] =
+    LOOKUPVALUE(MRR[MRR Amount],MRR[Account ID],MRR[Account ID],MRR[Month],EDATE(MRR[Month],12))
+
+MRR[Months Since Signup] =
+    DATEDIFF(RELATED(Accounts[Signup Month]),MRR[Month],MONTH)
+
+Date[Month Label] =
+    FORMAT('Date'[Date],"mmm yy")
