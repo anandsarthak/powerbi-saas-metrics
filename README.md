@@ -29,7 +29,7 @@ Files
   pbip/SaaS Metrics.Report      3 pages: Executive Overview, Unit Economics (2025), Retention & Churn.
   data/                         accounts.csv, mrr_monthly.csv, marketing_spend.csv (synthetic).
   DAX_Measures.dax              Every measure and calculated column, readable.
-  Case_Study.pdf                Portfolio write-up with ready-to-paste Upwork text.
+  Case_Study.pdf                Portfolio write-up of the project.
   cover.png                     1600x1200 portfolio thumbnail.
 
 Open it
