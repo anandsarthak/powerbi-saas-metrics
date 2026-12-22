@@ -1,5 +1,7 @@
 # SaaS Metrics Dashboard in Power BI (ARR, NRR, LTV:CAC, DAX)
 
+By **Sarthak Anand**
+
 > **Sample project with synthetic data.** Flowdesk is a fictional B2B SaaS company; all accounts and numbers are generated.
 
 ![Walkthrough of the five report pages and the month filter](screenshots/walkthrough.gif)
@@ -37,7 +39,7 @@ LTV:CAC, payback and share of spend by channel.
 ![Acquisition page](screenshots/P3_4_acquisition.png)
 
 ### 5. Accounts
-Customers that cut their spend in the last three months, ready to export.
+Customers that cut their spend in the last three months.
 
 ![Accounts page](screenshots/P3_5_accounts.png)
 
@@ -48,18 +50,16 @@ Customers that cut their spend in the last three months, ready to export.
 - **One status rule everywhere:** Act = 10% or more worse than target, Watch = up to 10% worse, On track = at target or better. Status always has a symbol and a word, not only a colour.
 - **No misleading CAC:** marketing spend is recorded by channel only, so LTV:CAC and payback are hidden when you filter by segment or region.
 
-## Open it
-
-1. Copy the `data` folder to `C:\SaaS-Metrics\data\`, or anywhere you like.
-2. Open `pbip/SaaS Metrics.pbip` in Power BI Desktop (Windows).
-3. If you used another folder: Transform data > Edit parameters > `DataFolder` = your folder path, ending with `\`.
-4. Select Refresh.
-
 ## Files
 
 | Path | What it is |
 |---|---|
-| `pbip/` | Power BI project: semantic model (star schema, 132 measures) and the five-page report |
 | `data/` | `accounts.csv`, `mrr_monthly.csv`, `marketing_spend.csv` (synthetic) |
 | `DAX_Measures.dax` | Every measure and calculated column, readable |
 | `Case_Study.pdf` | Project write-up |
+
+The Power BI file itself is not public. I can walk you through the live report on a call.
+
+## Copyright
+
+© 2026 Sarthak Anand. All rights reserved. Published for viewing only: please do not copy, reuse or present any part of it as your own. See [LICENSE](LICENSE).
