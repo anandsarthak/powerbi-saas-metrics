@@ -4,51 +4,43 @@ By **Sarthak Anand**
 
 > **Sample project with synthetic data.** Flowdesk is a fictional B2B SaaS company; all accounts and numbers are generated.
 
-![Walkthrough of the five report pages and the month filter](screenshots/walkthrough.gif)
+![Walkthrough of the five report pages](screenshots/walkthrough.gif)
 
 ## What it answers
 
-ARR grew 77% to $15.2M in 2025. The report shows whether that growth will last, and which channels deserve more budget.
+ARR grew 77% to $15.2M in 2025. Each page answers one question with one picture and one sentence.
 
-- **Growth depends on new customers:** net retention is 101.2%, but gross retention is only 85.6%.
-- **One channel does not pay off:** Paid Social returns 2.3x its cost and loses 5.6% of its customers a month.
-- **Two channels are underfunded:** Content / SEO (9.9x) and Partners (8.9x) receive 14% of the spend.
+- **What moved revenue:** new customers added $6.88M. Upgrades ($1.96M) did not cover what was lost ($2.23M).
+- **Who stays:** 72% of small customers stayed for 12 months, against 92% of enterprise customers.
+- **When customers leave:** one in three lost customers left within three months of joining.
+- **Which channels pay back:** Paid Social returns $2.28 for each $1, below the $3 target. Content ($9.91) and Partners ($8.93) get only 14% of the budget.
+- **Who to call:** 36 customers cut their spend in the last three months.
 
 Full write-up: [Case_Study.pdf](Case_Study.pdf).
 
 ## The five pages
 
-### 1. Overview
-The five headline numbers against targets, the ARR bridge, and a status and suggested action for each channel.
+### 1. Growth
+![Growth page](screenshots/P3_1_growth.png)
 
-![Overview page](screenshots/P3_1_overview.png)
+### 2. Loyalty
+![Loyalty page](screenshots/P3_2_loyalty.png)
 
-### 2. Growth
-Revenue gained and lost each month, and growth by segment, region, industry and channel.
+### 3. Exits
+![Exits page](screenshots/P3_3_exits.png)
 
-![Growth page](screenshots/P3_2_growth.png)
+### 4. Channels
+![Channels page](screenshots/P3_4_channels.png)
 
-### 3. Retention
-Who stays, by the quarter they joined, and where revenue is lost.
-
-![Retention page](screenshots/P3_3_retention.png)
-
-### 4. Acquisition
-LTV:CAC, payback and share of spend by channel.
-
-![Acquisition page](screenshots/P3_4_acquisition.png)
-
-### 5. Accounts
-Customers that cut their spend in the last three months.
-
-![Accounts page](screenshots/P3_5_accounts.png)
+### 5. Calls
+![Calls page](screenshots/P3_5_calls.png)
 
 ## Design choices
 
-- **Headlines are DAX measures**, so they stay correct when you pick another month, segment or region.
-- **Targets are editable assumptions:** net retention 100%, gross retention 90%, LTV:CAC 3x, payback 12 months. Each is one measure. LTV assumes an 80% gross margin.
-- **One status rule everywhere:** Act = 10% or more worse than target, Watch = up to 10% worse, On track = at target or better. Status always has a symbol and a word, not only a colour.
-- **No misleading CAC:** marketing spend is recorded by channel only, so LTV:CAC and payback are hidden when you filter by segment or region.
+- **Pictures are DAX measures** that write SVG, so they redraw when you filter by month, customer size or region.
+- **Answers are DAX measures** too, so the sentence under each title follows the filter.
+- **No misleading channel cost:** marketing spend is recorded by channel only, so the Channels page has no size or region filter.
+- **Editable target:** the $3 return target is one measure. Lifetime value assumes an 80% gross margin.
 
 ## Files
 
